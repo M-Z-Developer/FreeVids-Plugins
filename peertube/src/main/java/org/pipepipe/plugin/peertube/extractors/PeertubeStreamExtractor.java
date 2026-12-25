@@ -244,7 +244,7 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                 if (o instanceof JsonObject) {
                     final String playlistUrl = ((JsonObject) o).getString(PLAYLIST_URL);
                     if (!isNullOrEmpty(playlistUrl)) {
-                        return playlistUrl;
+                        return absoluteUrl(playlistUrl);
                     }
                 }
             }
@@ -482,7 +482,7 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                     .map(JsonObject.class::cast)
                     .map(stream -> new VideoStream.Builder()
                             .setId(String.valueOf(stream.getInt("id", -1)))
-                            .setContent(stream.getString(PLAYLIST_URL, EMPTY_STRING), true)
+                            .setContent(absoluteUrl(stream.getString(PLAYLIST_URL, EMPTY_STRING)), true)
                             .setIsVideoOnly(false)
                             .setResolution(EMPTY_STRING)
                             .setMediaFormat(MediaFormat.MPEG_4)
@@ -507,7 +507,7 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                     .filter(JsonObject.class::isInstance)
                     .map(JsonObject.class::cast)
                     .collect(Collectors.toList())) {
-                getStreamsFromArray(playlist.getArray(FILES), playlist.getString(PLAYLIST_URL));
+                getStreamsFromArray(playlist.getArray(FILES), absoluteUrl(playlist.getString(PLAYLIST_URL)));
             }
         } catch (final Exception e) {
             throw new ParsingException("Could not get streams", e);
@@ -544,8 +544,11 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                     // Not a valid stream URL: skip this entry, keep the others
                     continue;
                 }
+                url = absoluteUrl(url);
 
-                final String resolution = JsonUtils.getString(stream, "resolution.label");
+                final String resolution = stream.has("resolution")
+                        ? stream.getObject("resolution").getString("label", EMPTY_STRING)
+                        : EMPTY_STRING;
                 final String idSuffix = !isNullOrEmpty(stream.getString(FILE_URL))
                         ? FILE_URL : FILE_DOWNLOAD_URL;
 
@@ -584,15 +587,32 @@ public class PeertubeStreamExtractor extends StreamExtractor {
         final String streamUrl = FILE_DOWNLOAD_URL.equals(idSuffix)
                 ? JsonUtils.getString(streamJsonObject, FILE_URL)
                 : url;
-        return streamUrl.replace("-fragmented." + format, ".m3u8");
+        return absoluteUrl(streamUrl.replace("-fragmented." + format, ".m3u8"));
     }
 
     @Nonnull
     private String getHlsPlaylistUrlFromMasterPlaylist(@Nonnull final JsonObject streamJsonObject,
                                                        @Nonnull final String playlistUrl)
             throws ParsingException {
-        return playlistUrl.replace("master", JsonUtils.getNumber(streamJsonObject,
-                RESOLUTION_ID).toString());
+        return absoluteUrl(playlistUrl.replace("master",
+                JsonUtils.getNumber(streamJsonObject, RESOLUTION_ID).toString()));
+    }
+
+    @Nonnull
+    private String absoluteUrl(@Nullable final String url) {
+        if (isNullOrEmpty(url)) {
+            return EMPTY_STRING;
+        }
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            return url;
+        }
+        if (url.startsWith("//")) {
+            return "https:" + url;
+        }
+        if (url.startsWith("/")) {
+            return baseUrl + url;
+        }
+        return baseUrl + "/" + url;
     }
 
     private void addNewAudioStream(@Nonnull final JsonObject streamJsonObject,
@@ -614,7 +634,9 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                 .build());
 
         // Second progressive fallback: the instance-served download URL
-        final String downloadUrl = streamJsonObject.getString(FILE_DOWNLOAD_URL);
+        final String rawDownloadUrl = streamJsonObject.getString(FILE_DOWNLOAD_URL);
+        final String downloadUrl = isNullOrEmpty(rawDownloadUrl)
+                ? null : absoluteUrl(rawDownloadUrl);
         if (!isNullOrEmpty(downloadUrl) && !downloadUrl.equals(url)) {
             audioStreams.add(new AudioStream.Builder()
                     .setId(id + "-" + FILE_DOWNLOAD_URL + "-" + DeliveryMethod.PROGRESSIVE_HTTP)
@@ -640,7 +662,7 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                     .setDeliveryMethod(DeliveryMethod.HLS)
                     .setMediaFormat(format)
                     .setAverageBitrate(UNKNOWN_BITRATE)
-                    .setManifestUrl(playlistUrl)
+                    .setManifestUrl(absoluteUrl(playlistUrl))
                     .build();
             if (!Stream.containSimilarStream(audioStream, audioStreams)) {
                 audioStreams.add(audioStream);
@@ -694,7 +716,9 @@ public class PeertubeStreamExtractor extends StreamExtractor {
 
         // Second progressive fallback: the instance-served download URL, used when the
         // absolute fileUrl is rejected (some instances store media on a CDN that answers 403)
-        final String downloadUrl = streamJsonObject.getString(FILE_DOWNLOAD_URL);
+        final String rawDownloadUrl = streamJsonObject.getString(FILE_DOWNLOAD_URL);
+        final String downloadUrl = isNullOrEmpty(rawDownloadUrl)
+                ? null : absoluteUrl(rawDownloadUrl);
         if (!isNullOrEmpty(downloadUrl) && !downloadUrl.equals(url)) {
             streamList.add(new VideoStream.Builder()
                     .setId(id + "-" + FILE_DOWNLOAD_URL + "-" + DeliveryMethod.PROGRESSIVE_HTTP)
@@ -719,7 +743,7 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                     .setDeliveryMethod(DeliveryMethod.HLS)
                     .setResolution(resolution)
                     .setMediaFormat(format)
-                    .setManifestUrl(playlistUrl)
+                    .setManifestUrl(absoluteUrl(playlistUrl))
                     .build();
             if (!Stream.containSimilarStream(videoStream, streamList)) {
                 streamList.add(videoStream);
