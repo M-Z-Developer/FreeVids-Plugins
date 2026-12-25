@@ -198,15 +198,32 @@ public final class PeertubeParsingHelper {
             @Nonnull final JsonObject playlistOrVideoItemObject) {
         final List<Image> images = new ArrayList<>(2);
 
-        final String thumbnailPath = playlistOrVideoItemObject.getString("thumbnailPath");
-        if (!Utils.isBlank(thumbnailPath)) {
-            images.add(new Image(baseUrl + thumbnailPath, Image.HEIGHT_UNKNOWN,
+        // Prefer the absolute URLs of PeerTube 8+ (fileUrl / previewFileUrl), which also work
+        // when thumbnails are stored on an external object storage, and fall back to the
+        // instance-relative paths used by older instances.
+        String thumbnailUrl = playlistOrVideoItemObject.getString("fileUrl");
+        if (Utils.isBlank(thumbnailUrl) || !thumbnailUrl.startsWith("http")) {
+            thumbnailUrl = null;
+            final String thumbnailPath = playlistOrVideoItemObject.getString("thumbnailPath");
+            if (!Utils.isBlank(thumbnailPath)) {
+                thumbnailUrl = baseUrl + thumbnailPath;
+            }
+        }
+        if (!Utils.isBlank(thumbnailUrl)) {
+            images.add(new Image(thumbnailUrl, Image.HEIGHT_UNKNOWN,
                     Image.WIDTH_UNKNOWN, Image.ResolutionLevel.LOW));
         }
 
-        final String previewPath = playlistOrVideoItemObject.getString("previewPath");
-        if (!Utils.isBlank(previewPath)) {
-            images.add(new Image(baseUrl + previewPath, Image.HEIGHT_UNKNOWN,
+        String previewUrl = playlistOrVideoItemObject.getString("previewFileUrl");
+        if (Utils.isBlank(previewUrl) || !previewUrl.startsWith("http")) {
+            previewUrl = null;
+            final String previewPath = playlistOrVideoItemObject.getString("previewPath");
+            if (!Utils.isBlank(previewPath)) {
+                previewUrl = baseUrl + previewPath;
+            }
+        }
+        if (!Utils.isBlank(previewUrl)) {
+            images.add(new Image(previewUrl, Image.HEIGHT_UNKNOWN,
                     Image.WIDTH_UNKNOWN, Image.ResolutionLevel.MEDIUM));
         }
 

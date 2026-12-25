@@ -238,13 +238,19 @@ public class PeertubeStreamExtractor extends StreamExtractor {
     public String getHlsUrl() {
         assertPageFetched();
 
-        if (getStreamType() == StreamType.VIDEO_STREAM
-                && !isNullOrEmpty(json.getObject(FILES))) {
-            return json.getObject(FILES).getString(PLAYLIST_URL, EMPTY_STRING);
+        final JsonArray playlists = json.getArray(STREAMING_PLAYLISTS);
+        if (playlists != null) {
+            for (final Object o : playlists) {
+                if (o instanceof JsonObject) {
+                    final String playlistUrl = ((JsonObject) o).getString(PLAYLIST_URL);
+                    if (!isNullOrEmpty(playlistUrl)) {
+                        return playlistUrl;
+                    }
+                }
+            }
         }
 
-        return json.getArray(STREAMING_PLAYLISTS).getObject(0).getString(PLAYLIST_URL,
-                EMPTY_STRING);
+        return EMPTY_STRING;
     }
 
     @Override
@@ -528,16 +534,20 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                     .map(JsonObject.class::cast)
                     .collect(Collectors.toList())) {
 
-                // Extract stream version of streams first
-                final String url = JsonUtils.getString(stream,
-                        stream.has(FILE_URL) ? FILE_URL : FILE_DOWNLOAD_URL);
+                // Extract stream version of streams first: prefer the absolute fileUrl, then
+                // fall back to the instance-relative fileDownloadUrl of older instances
+                String url = stream.getString(FILE_URL);
                 if (isNullOrEmpty(url)) {
-                    // Not a valid stream URL
-                    return;
+                    url = stream.getString(FILE_DOWNLOAD_URL);
+                }
+                if (isNullOrEmpty(url)) {
+                    // Not a valid stream URL: skip this entry, keep the others
+                    continue;
                 }
 
                 final String resolution = JsonUtils.getString(stream, "resolution.label");
-                final String idSuffix = stream.has(FILE_URL) ? FILE_URL : FILE_DOWNLOAD_URL;
+                final String idSuffix = !isNullOrEmpty(stream.getString(FILE_URL))
+                        ? FILE_URL : FILE_DOWNLOAD_URL;
 
                 /*
                 Since PeerTube 6.3, instances can store the audio track of a video in a separate
@@ -602,6 +612,17 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                 .setMediaFormat(format)
                 .setAverageBitrate(UNKNOWN_BITRATE)
                 .build());
+
+        // Second progressive fallback: the instance-served download URL
+        final String downloadUrl = streamJsonObject.getString(FILE_DOWNLOAD_URL);
+        if (!isNullOrEmpty(downloadUrl) && !downloadUrl.equals(url)) {
+            audioStreams.add(new AudioStream.Builder()
+                    .setId(id + "-" + FILE_DOWNLOAD_URL + "-" + DeliveryMethod.PROGRESSIVE_HTTP)
+                    .setContent(downloadUrl, true)
+                    .setMediaFormat(format)
+                    .setAverageBitrate(UNKNOWN_BITRATE)
+                    .build());
+        }
 
         // Then add HLS streams
         if (!isNullOrEmpty(playlistUrl)) {
@@ -670,6 +691,19 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                 .setResolution(resolution)
                 .setMediaFormat(format)
                 .build());
+
+        // Second progressive fallback: the instance-served download URL, used when the
+        // absolute fileUrl is rejected (some instances store media on a CDN that answers 403)
+        final String downloadUrl = streamJsonObject.getString(FILE_DOWNLOAD_URL);
+        if (!isNullOrEmpty(downloadUrl) && !downloadUrl.equals(url)) {
+            streamList.add(new VideoStream.Builder()
+                    .setId(id + "-" + FILE_DOWNLOAD_URL + "-" + DeliveryMethod.PROGRESSIVE_HTTP)
+                    .setContent(downloadUrl, true)
+                    .setIsVideoOnly(isVideoOnly)
+                    .setResolution(resolution)
+                    .setMediaFormat(format)
+                    .build());
+        }
 
         // Then add HLS streams
         if (!isNullOrEmpty(playlistUrl)) {
