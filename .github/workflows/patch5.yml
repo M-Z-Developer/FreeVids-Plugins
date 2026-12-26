@@ -1,0 +1,29 @@
+name: Revert PeerTube header regression
+
+on:
+  push:
+    paths:
+      - '.github/workflows/patch5.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  revert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore working extractor
+        run: |
+          git fetch --depth=1 origin 5e7d51983fe148811a5c8ab3265ac66a4267975a
+          git checkout FETCH_HEAD -- peertube/src/main/java/org/pipepipe/plugin/peertube/extractors/PeertubeStreamExtractor.java
+          grep -c setRequestHeaders peertube/src/main/java/org/pipepipe/plugin/peertube/extractors/PeertubeStreamExtractor.java || true
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "M-Z Developer"
+          git config user.email "mozayd113@gmail.com"
+          git add -A
+          git commit -m "Revert PeerTube request headers (broke playback), keep S3 download URL fix" || echo "nothing to commit"
+          git push || true
