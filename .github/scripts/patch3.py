@@ -3,6 +3,10 @@ from pathlib import Path
 p = Path('peertube/src/main/java/org/pipepipe/plugin/peertube/extractors/PeertubeStreamExtractor.java')
 s = p.read_text(encoding='utf-8')
 
+if 'isOnInstanceHost' in s:
+    print('already patched')
+    raise SystemExit(0)
+
 a_old = '''                // Extract stream version of streams first: prefer the absolute fileUrl, then
                 // fall back to the instance-relative fileDownloadUrl of older instances
                 String url = stream.getString(FILE_URL);
@@ -69,8 +73,10 @@ d2_new = '''        // Single progressive video stream: the chosen URL is alread
 assert d2_old in s, 'D2 missing'
 s = s.replace(d2_old, d2_new, 1)
 
-guard_old = '''        if (!isNullOrEmpty(playlistUrl)) {'''
-guard_new = '''        if (!isNullOrEmpty(playlistUrl) && isOnInstanceHost(playlistUrl)) {'''
+guard_old = '''        // Then add HLS streams
+        if (!isNullOrEmpty(playlistUrl)) {'''
+guard_new = '''        // Then add HLS streams
+        if (!isNullOrEmpty(playlistUrl) && isOnInstanceHost(playlistUrl)) {'''
 assert s.count(guard_old) == 2, 'E count ' + str(s.count(guard_old))
 s = s.replace(guard_old, guard_new)
 
