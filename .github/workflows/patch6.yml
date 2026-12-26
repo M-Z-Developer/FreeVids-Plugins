@@ -1,0 +1,28 @@
+name: Full revert PeerTube extractor to bb67b0d
+
+on:
+  push:
+    paths:
+      - '.github/workflows/patch6.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  revert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore original working extractor
+        run: |
+          git fetch --depth=1 origin bb67b0d316675b96fc8b7cec0ee9b6f14e8d65f1
+          git checkout FETCH_HEAD -- peertube/src/main/java/org/pipepipe/plugin/peertube/extractors/PeertubeStreamExtractor.java
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "M-Z Developer"
+          git config user.email "mozayd113@gmail.com"
+          git add -A
+          git commit -m "Restore PeerTube extractor to bb67b0d (pre-S3 changes)" || echo "nothing to commit"
+          git push || true
