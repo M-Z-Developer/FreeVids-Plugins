@@ -645,7 +645,13 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                                    @Nonnull final String url,
                                    @Nullable final String playlistUrl) throws ParsingException {
         final String extension = url.substring(url.lastIndexOf(".") + 1);
-        final MediaFormat format = MediaFormat.getFromSuffix(extension);
+        MediaFormat audioFormat = MediaFormat.getFromSuffix(extension);
+        if (audioFormat == MediaFormat.MPEG_4) {
+            // The separated audio track of these instances is AAC inside MP4 (fragmented);
+            // present it as M4A so players and downloaders treat it as audio.
+            audioFormat = MediaFormat.M4A;
+        }
+        final MediaFormat format = audioFormat;
         final String id = resolution + "-" + extension;
 
         // Add progressive HTTP streams first

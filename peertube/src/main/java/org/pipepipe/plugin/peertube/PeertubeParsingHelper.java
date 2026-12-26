@@ -209,11 +209,6 @@ public final class PeertubeParsingHelper {
                 thumbnailUrl = baseUrl + thumbnailPath;
             }
         }
-        if (!Utils.isBlank(thumbnailUrl)) {
-            images.add(new Image(thumbnailUrl, Image.HEIGHT_UNKNOWN,
-                    Image.WIDTH_UNKNOWN, Image.ResolutionLevel.LOW));
-        }
-
         String previewUrl = playlistOrVideoItemObject.getString("previewFileUrl");
         if (Utils.isBlank(previewUrl) || !previewUrl.startsWith("http")) {
             previewUrl = null;
@@ -222,7 +217,18 @@ public final class PeertubeParsingHelper {
                 previewUrl = baseUrl + previewPath;
             }
         }
-        if (!Utils.isBlank(previewUrl)) {
+        final boolean isLive = playlistOrVideoItemObject.getBoolean("isLive", false);
+        // A live stream often has a thumbnailPath whose file was never generated, while its
+        // previewPath is valid; put the preview first in that case so it is the one picked.
+        if (!Utils.isBlank(previewUrl) && (isLive || Utils.isBlank(thumbnailUrl))) {
+            images.add(new Image(previewUrl, Image.HEIGHT_UNKNOWN,
+                    Image.WIDTH_UNKNOWN, Image.ResolutionLevel.MEDIUM));
+        }
+        if (!Utils.isBlank(thumbnailUrl) && !(isLive && !Utils.isBlank(previewUrl))) {
+            images.add(new Image(thumbnailUrl, Image.HEIGHT_UNKNOWN,
+                    Image.WIDTH_UNKNOWN, Image.ResolutionLevel.LOW));
+        }
+        if (!Utils.isBlank(previewUrl) && !isLive) {
             images.add(new Image(previewUrl, Image.HEIGHT_UNKNOWN,
                     Image.WIDTH_UNKNOWN, Image.ResolutionLevel.MEDIUM));
         }
