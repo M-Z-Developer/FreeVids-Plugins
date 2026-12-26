@@ -1,0 +1,26 @@
+name: Apply PeerTube thumbnails/audio patch
+
+on:
+  push:
+    paths:
+      - '.github/workflows/patch8.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run patch
+        run: python3 .github/scripts/patch8.py
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "M-Z Developer"
+          git config user.email "mozayd113@gmail.com"
+          git add -A
+          git commit -m "PeerTube: live preview thumbnail fallback and audio M4A" || echo "nothing to commit"
+          git push || true
