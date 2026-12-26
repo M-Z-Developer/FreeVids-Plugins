@@ -534,11 +534,12 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                     .map(JsonObject.class::cast)
                     .collect(Collectors.toList())) {
 
-                // Extract stream version of streams first: prefer the absolute fileUrl, then
-                // fall back to the instance-relative fileDownloadUrl of older instances
-                String url = stream.getString(FILE_URL);
+                // Prefer the instance-served download URL: instances with private object
+                // storage (S3/MinIO) answer fileUrl with 403, while /download redirects to a
+                // short-lived signed URL that the player can stream. Fall back to fileUrl.
+                String url = stream.getString(FILE_DOWNLOAD_URL);
                 if (isNullOrEmpty(url)) {
-                    url = stream.getString(FILE_DOWNLOAD_URL);
+                    url = stream.getString(FILE_URL);
                 }
                 if (isNullOrEmpty(url)) {
                     // Not a valid stream URL: skip this entry, keep the others
@@ -549,8 +550,8 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                 final String resolution = stream.has("resolution")
                         ? stream.getObject("resolution").getString("label", EMPTY_STRING)
                         : EMPTY_STRING;
-                final String idSuffix = !isNullOrEmpty(stream.getString(FILE_URL))
-                        ? FILE_URL : FILE_DOWNLOAD_URL;
+                final String idSuffix = !isNullOrEmpty(stream.getString(FILE_DOWNLOAD_URL))
+                        ? FILE_DOWNLOAD_URL : FILE_URL;
 
                 /*
                 Since PeerTube 6.3, instances can store the audio track of a video in a separate
@@ -584,9 +585,7 @@ public class PeertubeStreamExtractor extends StreamExtractor {
             @Nonnull final String idSuffix,
             @Nonnull final String format,
             @Nonnull final String url) throws ParsingException {
-        final String streamUrl = FILE_DOWNLOAD_URL.equals(idSuffix)
-                ? JsonUtils.getString(streamJsonObject, FILE_URL)
-                : url;
+        final String streamUrl = url;
         return absoluteUrl(streamUrl.replace("-fragmented." + format, ".m3u8"));
     }
 
@@ -596,6 +595,23 @@ public class PeertubeStreamExtractor extends StreamExtractor {
             throws ParsingException {
         return absoluteUrl(playlistUrl.replace("master",
                 JsonUtils.getNumber(streamJsonObject, RESOLUTION_ID).toString()));
+    }
+
+    private boolean isOnInstanceHost(@Nonnull final String url) {
+        try {
+            final java.net.URI base = java.net.URI.create(baseUrl);
+            final java.net.URI other = java.net.URI.create(url);
+            final String bh = base.getHost();
+            final String oh = other.getHost();
+            if (bh == null || oh == null) {
+                return false;
+            }
+            final String bl = bh.toLowerCase(Locale.ROOT);
+            final String ol = oh.toLowerCase(Locale.ROOT);
+            return ol.equals(bl) || ol.endsWith("." + bl);
+        } catch (final Exception e) {
+            return false;
+        }
     }
 
     @Nonnull
@@ -633,21 +649,11 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                 .setAverageBitrate(UNKNOWN_BITRATE)
                 .build());
 
-        // Second progressive fallback: the instance-served download URL
-        final String rawDownloadUrl = streamJsonObject.getString(FILE_DOWNLOAD_URL);
-        final String downloadUrl = isNullOrEmpty(rawDownloadUrl)
-                ? null : absoluteUrl(rawDownloadUrl);
-        if (!isNullOrEmpty(downloadUrl) && !downloadUrl.equals(url)) {
-            audioStreams.add(new AudioStream.Builder()
-                    .setId(id + "-" + FILE_DOWNLOAD_URL + "-" + DeliveryMethod.PROGRESSIVE_HTTP)
-                    .setContent(downloadUrl, true)
-                    .setMediaFormat(format)
-                    .setAverageBitrate(UNKNOWN_BITRATE)
-                    .build());
-        }
+        // Single progressive audio stream: the chosen URL is already the instance-served
+        // download URL when the instance exposes one
 
         // Then add HLS streams
-        if (!isNullOrEmpty(playlistUrl)) {
+        if (!isNullOrEmpty(playlistUrl) && isOnInstanceHost(playlistUrl)) {
             final String hlsStreamUrl;
             if (isInstanceUsingRandomUuidsForHlsStreams) {
                 hlsStreamUrl = getHlsPlaylistUrlFromFragmentedFileUrl(streamJsonObject, idSuffix,
@@ -714,23 +720,11 @@ public class PeertubeStreamExtractor extends StreamExtractor {
                 .setMediaFormat(format)
                 .build());
 
-        // Second progressive fallback: the instance-served download URL, used when the
-        // absolute fileUrl is rejected (some instances store media on a CDN that answers 403)
-        final String rawDownloadUrl = streamJsonObject.getString(FILE_DOWNLOAD_URL);
-        final String downloadUrl = isNullOrEmpty(rawDownloadUrl)
-                ? null : absoluteUrl(rawDownloadUrl);
-        if (!isNullOrEmpty(downloadUrl) && !downloadUrl.equals(url)) {
-            streamList.add(new VideoStream.Builder()
-                    .setId(id + "-" + FILE_DOWNLOAD_URL + "-" + DeliveryMethod.PROGRESSIVE_HTTP)
-                    .setContent(downloadUrl, true)
-                    .setIsVideoOnly(isVideoOnly)
-                    .setResolution(resolution)
-                    .setMediaFormat(format)
-                    .build());
-        }
+        // Single progressive video stream: the chosen URL is already the instance-served
+        // download URL when the instance exposes one
 
         // Then add HLS streams
-        if (!isNullOrEmpty(playlistUrl)) {
+        if (!isNullOrEmpty(playlistUrl) && isOnInstanceHost(playlistUrl)) {
             final String hlsStreamUrl = isInstanceUsingRandomUuidsForHlsStreams
                     ? getHlsPlaylistUrlFromFragmentedFileUrl(streamJsonObject, idSuffix, extension,
                             url)
